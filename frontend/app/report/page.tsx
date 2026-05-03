@@ -2,6 +2,8 @@
 
 import { useState, useRef } from "react";
 import Link from "next/link";
+import { supabase } from "../../lib/supabaseClient";
+import { useSupabaseSession } from "../../lib/useSupabaseSession";
 
 export default function ReportIssue() {
   const [image, setImage] = useState<File | null>(null);
@@ -10,6 +12,19 @@ export default function ReportIssue() {
   const [message, setMessage] = useState("");
   const [description, setDescription] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { session, isLoading: authLoading } = useSupabaseSession();
+  const user = session?.user;
+
+  const handleSignIn = async () => {
+    await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}/report` },
+    });
+  };
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+  };
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -21,6 +36,10 @@ export default function ReportIssue() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) {
+      setMessage("Please sign in with Google to submit a report.");
+      return;
+    }
     if (!image) {
       setMessage("Please select an image first.");
       return;
@@ -45,6 +64,17 @@ export default function ReportIssue() {
         formData.append("latitude", latitude.toString());
         formData.append("longitude", longitude.toString());
         formData.append("description", description);
+        formData.append("reporter_id", user.id);
+        if (user.email) {
+          formData.append("reporter_email", user.email);
+        }
+        const reporterName =
+          typeof user.user_metadata?.full_name === "string"
+            ? user.user_metadata.full_name
+            : "";
+        if (reporterName) {
+          formData.append("reporter_name", reporterName);
+        }
 
         try {
           const response = await fetch("http://localhost:8000/api/submit", {
@@ -89,6 +119,30 @@ export default function ReportIssue() {
             <h1 className="text-xl font-black text-slate-900 font-h1 tracking-tight">Report Issue</h1>
           </div>
           <div className="flex items-center gap-3">
+            {authLoading ? (
+              <span className="text-xs text-slate-400">Checking sign-in...</span>
+            ) : user ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-700 hidden md:inline">
+                  {user.email}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="text-xs font-semibold text-slate-900 border border-slate-200 px-3 py-1 rounded-full hover:bg-slate-100"
+                >
+                  Sign out
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSignIn}
+                className="text-xs font-semibold text-white bg-primary px-3 py-1 rounded-full hover:opacity-90"
+              >
+                Sign in with Google
+              </button>
+            )}
             <span className="material-symbols-outlined text-slate-500">notifications</span>
             <span className="material-symbols-outlined text-slate-900">account_circle</span>
           </div>
@@ -176,9 +230,9 @@ export default function ReportIssue() {
             <section className="pt-lg">
               <button 
                 type="submit"
-                disabled={loading || !image}
+                disabled={loading || !image || !user}
                 className={`w-full h-[56px] rounded-xl font-button flex items-center justify-center gap-md shadow-lg active:scale-[0.98] transition-all
-                  ${loading || !image ? 'bg-slate-400 cursor-not-allowed text-white' : 'bg-primary hover:bg-slate-800 text-white'}`}
+                  ${loading || !image || !user ? 'bg-slate-400 cursor-not-allowed text-white' : 'bg-primary hover:bg-slate-800 text-white'}`}
               >
                 {loading ? (
                   <>
@@ -196,6 +250,12 @@ export default function ReportIssue() {
               {message && (
                 <p className={`text-center text-sm font-medium p-3 mt-4 rounded-lg ${message.toLowerCase().includes("error") ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-green-50 text-green-700 border border-green-200'}`}>
                   {message}
+                </p>
+              )}
+
+              {!authLoading && !user && (
+                <p className="text-center text-body-sm text-on-surface-variant mt-md">
+                  Sign in with Google to submit a report.
                 </p>
               )}
 

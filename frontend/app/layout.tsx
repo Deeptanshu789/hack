@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import ClientAuthShell from "../components/ClientAuthShell";
 
 export const metadata: Metadata = {
   title: "CivicConnect India",
@@ -18,7 +19,7 @@ export default function RootLayout({
         <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
       </head>
       <body className="bg-background font-body-md text-on-background min-h-screen flex flex-col antialiased">
-        {children}
+        <ClientAuthShell>{children}</ClientAuthShell>
       </body>
     </html>
   );

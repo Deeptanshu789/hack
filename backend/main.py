@@ -14,6 +14,7 @@ app.add_middleware(
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from typing import Optional
 import os
 import json
 import google.generativeai as genai
@@ -47,9 +48,10 @@ except Exception as e:
 # Initialize Gemini
 # PLACEHOLDER: Replace with your actual Gemini API Key
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "your_gemini_api_key")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "models/gemini-2.5-flash-image")
 genai.configure(api_key=GEMINI_API_KEY)
-# Using gemini-1.5-flash as it's the standard multimodal model
-model = genai.GenerativeModel('gemini-1.5-flash') 
+# Use a model that supports image inputs for generateContent.
+model = genai.GenerativeModel(GEMINI_MODEL)
 
 class IssueStatusUpdate(BaseModel):
     status: str
@@ -58,24 +60,21 @@ class IssueStatusUpdate(BaseModel):
 async def submit_issue(
     image: UploadFile = File(...),
     latitude: float = Form(...),
-    longitude: float = Form(...)
+    longitude: float = Form(...),
+    description: str = Form(...),
+    reporter_id: Optional[str] = Form(None),
+    reporter_email: Optional[str] = Form(None),
+    reporter_name: Optional[str] = Form(None)
 ):
     try:
-        # 1. Read image data
-        image_data = await image.read()
-        
-        # 2. Call Gemini API
-        prompt = "Analyze this civic issue. Return JSON: {\"category\": string, \"severity\": int 1-10, \"description\": string}"
-        
-        # Pass the image and prompt to Gemini
-        image_parts = [
-            {
-                "mime_type": image.content_type,
-                "data": image_data
-            }
-        ]
-        
-        response = model.generate_content([prompt, image_parts[0]])
+        # 1. Call Gemini API without the image; only use location and description.
+        prompt = (
+            "Analyze this civic issue based on the report description and location. "
+            "Return JSON: {\"category\": string, \"severity\": int 1-10, \"description\": string}\n"
+            f"Location: lat {latitude}, lng {longitude}\n"
+            f"Report: {description}"
+        )
+        response = model.generate_content(prompt)
         
         # Parse JSON from response
         text_response = response.text
@@ -86,19 +85,25 @@ async def submit_issue(
             
         gemini_data = json.loads(text_response)
         
-        # 3. Save mock image URL (In a real app, upload image to Supabase Storage)
+        # 2. Save mock image URL (In a real app, upload image to Supabase Storage)
         mock_image_url = f"https://example.com/mock-images/{uuid.uuid4()}.jpg"
         
-        # 4. Save to Supabase
+        # 3. Save to Supabase
         db_data = {
             "image_url": mock_image_url,
             "latitude": latitude,
             "longitude": longitude,
             "category": gemini_data.get("category", "Unknown"),
             "severity": gemini_data.get("severity", 1),
-            "description": gemini_data.get("description", ""),
+            "description": description or gemini_data.get("description", ""),
             "status": "pending"
         }
+        if reporter_id:
+            db_data["reporter_id"] = reporter_id
+        if reporter_email:
+            db_data["reporter_email"] = reporter_email
+        if reporter_name:
+            db_data["reporter_name"] = reporter_name
         
         result = supabase.table("issues").insert(db_data).execute()
         
